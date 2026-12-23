@@ -1,0 +1,295 @@
+:root {
+  --bg: #000000;
+  --surface: rgba(255, 255, 255, 0.065);
+  --surface-hover: rgba(255, 255, 255, 0.12);
+  --surface-active: rgba(255, 255, 255, 0.18);
+  --border: rgba(255, 255, 255, 0.11);
+  --text-primary: #f5f7fa;
+  --text-muted: rgba(235, 240, 248, 0.62);
+  --accent: #3186ff;
+
+  --font-display: 'Plus Jakarta Sans', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --text-body: 0.9375rem;
+  --text-sm: 0.8125rem;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: var(--bg);
+  color: var(--text-primary);
+  font-family: var(--font-display);
+  font-size: var(--text-body);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+body.is-clay {
+  background-color: #111216;
+}
+
+/* Full-bleed interactive WebGL2 stage */
+#stage-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+  cursor: grab;
+}
+
+#stage-canvas.is-grabbing {
+  cursor: grabbing;
+}
+
+/* Minimal top utility bar */
+.top-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 20px 28px;
+  pointer-events: none;
+}
+
+.brand-mark {
+  font-size: var(--text-body);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: rgba(255, 255, 255, 0.86);
+  pointer-events: auto;
+}
+
+.top-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  pointer-events: auto;
+}
+
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-primary);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  cursor: pointer;
+  transition: background-color 180ms var(--ease-out), transform 180ms var(--ease-out), border-color 180ms var(--ease-out);
+}
+
+.icon-btn:hover {
+  background: var(--surface-hover);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+.icon-btn:active {
+  transform: scale(0.94);
+}
+
+.icon-btn .icon-off {
+  display: none;
+}
+
+.icon-btn.is-muted .icon-on {
+  display: none;
+}
+
+.icon-btn.is-muted .icon-off {
+  display: block;
+  opacity: 0.6;
+}
+
+/* Centered Hero Caption (Video 1 "Gemini / Standing by" aesthetic) */
+.caption-overlay {
+  position: fixed;
+  left: 50%;
+  bottom: 98px;
+  transform: translateX(-50%);
+  z-index: 8;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  pointer-events: none;
+  width: min(90vw, 440px);
+}
+
+#brand-title {
+  font-size: clamp(2.15rem, 4.4vw, 3.1rem);
+  font-weight: 500;
+  letter-spacing: -0.03em;
+  line-height: 1.08;
+  color: #f3f5f8;
+  transition: color 240ms var(--ease-out), transform 240ms var(--ease-out);
+}
+
+#brand-subtitle {
+  margin-top: 8px;
+  font-size: clamp(1rem, 1.8vw, 1.15rem);
+  font-weight: 400;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+
+.progress-wrap {
+  margin-top: 14px;
+  width: 168px;
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+  opacity: 0;
+  transform: scaleX(0.85);
+  transition: opacity 220ms var(--ease-out), transform 220ms var(--ease-out);
+}
+
+.progress-wrap.is-visible {
+  opacity: 1;
+  transform: scaleX(1);
+}
+
+.progress-fill {
+  width: 100%;
+  height: 100%;
+  transform-origin: left center;
+  transform: scaleX(0);
+  background: linear-gradient(90deg, #fc413d 0%, #ffe432 34%, #00b95c 68%, #3186ff 100%);
+  border-radius: 999px;
+  transition: transform 80ms linear;
+}
+
+.knead-hint {
+  margin-top: 12px;
+  font-size: var(--text-sm);
+  color: rgba(255, 255, 255, 0.56);
+  letter-spacing: 0.01em;
+  transition: opacity 260ms var(--ease-out);
+}
+
+.knead-hint.is-hidden {
+  opacity: 0;
+}
+
+/* Bottom floating control dock */
+.control-dock {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: rgba(16, 18, 22, 0.74);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  max-width: calc(100vw - 24px);
+}
+
+.segmented {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.045);
+}
+
+.segmented input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.segmented label {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 999px;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--text-muted);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 180ms var(--ease-out), background-color 180ms var(--ease-out);
+}
+
+.segmented label:hover {
+  color: var(--text-primary);
+}
+
+.segmented input:checked + label {
+  color: #ffffff;
+  background: var(--surface-active);
+}
+
+.dock-divider {
+  width: 1px;
+  height: 20px;
+  background: var(--border);
+  flex-shrink: 0;
+}
+
+/* Responsive mobile layout (390x844 and narrow screens) */
+@media (max-width: 720px) {
+  .top-bar {
+    padding: 16px 18px;
+  }
+
+  .caption-overlay {
+    bottom: 130px;
+  }
+
+  .control-dock {
+    bottom: 16px;
+    border-radius: 22px;
+    padding: 6px 8px;
+    gap: 6px;
+    flex-wrap: wrap;
+    justify-content: center;
+    width: calc(100vw - 24px);
+  }
+
+  .dock-divider {
+    display: none;
+  }
+
+  .segmented label {
+    height: 32px;
+    padding: 0 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
