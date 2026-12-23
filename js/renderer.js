@@ -300,48 +300,46 @@
     float tightFresnel = pow(1.0 - NoV, 5.5);
 
     // =========================================================
-    // 1. VIDEO 1 MATERIAL: Glossy Translucent Jelly / Silicone
+    // 1. VIDEO 1 MATERIAL: High-Density Frosted Soft Silicone (Q-Bounce)
     // =========================================================
-    // Subsurface scattering: inner core glows vibrantly with saturated self-luminescence
-    float sss = pow(clamp(1.0 - NoV * 0.65 + diff1 * 0.35, 0.0, 1.0), 1.4);
-    vec3 jellyCol = baseColor * (0.58 + 0.52 * wrapDiff + 0.22 * diff2);
-    // Deep saturated translucent heart
-    jellyCol += baseColor * baseColor * (0.36 + 0.18 * sss);
-    // Warm/cool under-fill
-    jellyCol += baseColor * diff3 * 0.14;
+    // Dense translucent elastomer: velvety subsurface glow, soft broad sheen,
+    // clean contour rim, and restrained fold-crease highlight (no watery liquid shimmer!)
+    float archAO = mix(0.74, 1.0, smoothstep(-0.78, 0.32, vMeta.z));
+    float sss = pow(clamp(1.0 - NoV * 0.55 + diff1 * 0.30, 0.0, 1.0), 1.6);
+    vec3 siliconeCol = baseColor * (0.52 + 0.50 * wrapDiff + 0.18 * diff2) * mix(0.86, 1.0, archAO);
+    // Dense saturated inner core (solid gummy body, not hollow glass)
+    siliconeCol += baseColor * baseColor * (0.28 + 0.14 * sss);
+    siliconeCol += baseColor * diff3 * 0.11;
 
-    // Sharp wet clearcoat specular lobes (creates Video 1's iconic crease highlight lines!)
-    float specSharp1 = pow(max(dot(N, H1), 0.0), 72.0);
-    float specSharp2 = pow(max(dot(N, H2), 0.0), 110.0);
-    float specBroad  = pow(max(dot(N, H1), 0.0), 14.0);
+    // Soft-touch satin specular sheen + single controlled clearcoat catchlight
+    float specSatin = pow(max(dot(N, H1), 0.0), 22.0);
+    float specSoft  = pow(max(dot(N, H2), 0.0), 48.0);
+    float specBroad = pow(max(dot(N, H1), 0.0), 9.0);
 
-    // Curvature / fold crease highlight boost when actively kneaded!
+    // Restrained geometric fold highlight (activates cleanly only on real deep cushion folds)
     vec3 dNdx = dFdx(N);
     vec3 dNdy = dFdy(N);
-    float curvature = clamp((length(dNdx) + length(dNdy)) * 5.2, 0.0, 1.0);
-    float creaseGloss = smoothstep(0.16, 0.72, curvature) * (0.28 + vStrain * 2.2 + uEnergy * 1.4);
+    float curvature = clamp((length(dNdx) + length(dNdy)) * 2.8, 0.0, 1.0);
+    float foldCrease = smoothstep(0.32, 0.86, curvature) * smoothstep(0.08, 0.38, vStrain);
 
-    // Crisp glass-jelly rim reflection (matches step_16_shot_5.png & step_36_shot_6.png)
-    vec3 rimColor = mix(baseColor * 1.35 + vec3(0.28), vec3(1.0), 0.58);
-    jellyCol += rimColor * fresnel * 0.72;
-    jellyCol += vec3(1.0) * tightFresnel * 0.42;
-    jellyCol += vec3(1.0, 0.99, 1.0) * (specSharp1 * 0.85 + specSharp2 * 0.65 + specBroad * 0.16);
-    // Dynamic glowing fold-crease streak during kneading
-    jellyCol += mix(baseColor + vec3(0.45), vec3(1.0), 0.7) * creaseGloss * (0.35 + specBroad * 1.2);
+    // Clean velvety silicone contour rim (Video 1's tactile cushion bevel without oily wetness)
+    vec3 rimColor = mix(baseColor * 1.25 + vec3(0.22), vec3(1.0), 0.42);
+    siliconeCol += rimColor * fresnel * 0.48;
+    siliconeCol += vec3(1.0) * tightFresnel * 0.22;
+    siliconeCol += vec3(1.0, 0.99, 1.0) * (specSatin * 0.38 + specSoft * 0.30 + specBroad * 0.11);
+    siliconeCol += mix(baseColor + vec3(0.35), vec3(1.0), 0.65) * foldCrease * 0.32;
 
     // =========================================================
     // 2. VIDEO 2 MATERIAL: Smooth Satin Polymer / Clay
     // =========================================================
-    // Soft ambient occlusion inside the underside arch cavity
-    float archAO = mix(0.68, 1.0, smoothstep(-0.75, 0.35, vMeta.z));
     float clayDiff = 0.42 + 0.56 * wrapDiff + 0.18 * diff2 + 0.08 * diff3;
-    vec3 clayCol = baseColor * clayDiff * archAO;
-    float claySpec = pow(max(dot(N, H1), 0.0), 22.0) * 0.24 + pow(max(dot(N, H2), 0.0), 34.0) * 0.14;
+    vec3 clayCol = baseColor * clayDiff * mix(0.68, 1.0, smoothstep(-0.75, 0.35, vMeta.z));
+    float claySpec = pow(max(dot(N, H1), 0.0), 22.0) * 0.22 + pow(max(dot(N, H2), 0.0), 34.0) * 0.12;
     clayCol += vec3(0.95, 0.97, 1.0) * claySpec;
-    clayCol += mix(baseColor, vec3(0.85, 0.9, 1.0), 0.4) * fresnel * 0.22;
+    clayCol += mix(baseColor, vec3(0.85, 0.9, 1.0), 0.4) * fresnel * 0.20;
 
-    // Blend seamlessly between Jelly (uClay=0) and Satin Clay (uClay=1)
-    vec3 finalCol = mix(jellyCol, clayCol, uClay);
+    // Blend seamlessly between Silicone (uClay=0) and Satin Clay (uClay=1)
+    vec3 finalCol = mix(siliconeCol, clayCol, uClay);
 
     // Filmic soft highlight roll-off (keeps saturated Google colors punchy without clipping harshly)
     finalCol = finalCol / (1.0 + finalCol * 0.18);

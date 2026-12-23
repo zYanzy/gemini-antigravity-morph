@@ -72,6 +72,10 @@
   let lastClientY = 0;
   let lastTapTime = 0;
   let totalDragDist = 0;
+  // Slowly-following anchor in model space so dragging builds taut silicone pull/fold tension
+  let grabAnchor = [0, 0, 0];
+  let grabCurrent = [0, 0, 0];
+  let grabViewDir = [0, 1, 0];
 
   function lerp(a, b, t) {
     return a + (b - a) * t;
@@ -192,14 +196,18 @@
     if (activeDragMode === 'knead') {
       const [ndcX, ndcY] = clientToNDC(e.clientX, e.clientY);
       const hit = renderer.screenToModelPlane(ndcX, ndcY, state);
-      // Initial soft press dimple
-      mesh.applyKneadImpulse(
-        hit.point[0], hit.point[1], hit.point[2],
+      grabAnchor = [hit.point[0], hit.point[1], hit.point[2]];
+      grabCurrent = [hit.point[0], hit.point[1], hit.point[2]];
+      grabViewDir = [hit.viewDir[0], hit.viewDir[1], hit.viewDir[2]];
+      // Firm cohesive thumb press into the dense silicone cushion
+      mesh.setGrabState(
+        true,
+        grabAnchor[0], grabAnchor[1], grabAnchor[2],
         0, 0, 0,
-        hit.viewDir[0], hit.viewDir[1], hit.viewDir[2],
-        2.2, 0.52
+        grabViewDir[0], grabViewDir[1], grabViewDir[2],
+        0.85
       );
-      audio.playSquish(0.28, state.kneadProgress);
+      audio.playSquish(0.26, state.kneadProgress);
     }
     updateCaptionUI();
   });
@@ -231,31 +239,38 @@
       return;
     }
 
-    // Active Kneading ("揉搓") physics
+    // Active cohesive silicone kneading ("揉搓"):
+    // Direct finger-coupled elastic pull + gentle sliding anchor so circular rubbing folds smoothly
     const rect = canvas.getBoundingClientRect();
     const normScale = Math.max(Math.min(rect.width, rect.height), 320);
     const [ndcX, ndcY] = clientToNDC(e.clientX, e.clientY);
-    const [prevNdcX, prevNdcY] = clientToNDC(e.clientX - dx, e.clientY - dy);
-
     const hitNow = renderer.screenToModelPlane(ndcX, ndcY, state);
-    const hitPrev = renderer.screenToModelPlane(prevNdcX, prevNdcY, state);
 
-    const dragMX = hitNow.point[0] - hitPrev.point[0];
-    const dragMY = hitNow.point[1] - hitPrev.point[1];
-    const dragMZ = hitNow.point[2] - hitPrev.point[2];
+    grabCurrent = [hitNow.point[0], hitNow.point[1], hitNow.point[2]];
+    grabViewDir = [hitNow.viewDir[0], hitNow.viewDir[1], hitNow.viewDir[2]];
 
-    // Localized soft-body pull, dimple & crease fold
-    mesh.applyKneadImpulse(
-      hitNow.point[0], hitNow.point[1], hitNow.point[2],
-      dragMX * 22.0, dragMY * 22.0, dragMZ * 22.0,
-      hitNow.viewDir[0], hitNow.viewDir[1], hitNow.viewDir[2],
-      1.65, 0.56
+    // Anchor trails behind finger slightly so continuous rubbing keeps taut fold/stretch tension
+    const trail = clamp(stepDist / (normScale * 0.42), 0.0, 0.24);
+    grabAnchor[0] = lerp(grabAnchor[0], grabCurrent[0], trail);
+    grabAnchor[1] = lerp(grabAnchor[1], grabCurrent[1], trail);
+    grabAnchor[2] = lerp(grabAnchor[2], grabCurrent[2], trail);
+
+    const pullX = (grabCurrent[0] - grabAnchor[0]) * 1.15;
+    const pullY = (grabCurrent[1] - grabAnchor[1]) * 1.15;
+    const pullZ = (grabCurrent[2] - grabAnchor[2]) * 1.15;
+
+    mesh.setGrabState(
+      true,
+      grabCurrent[0], grabCurrent[1], grabCurrent[2],
+      pullX, pullY, pullZ,
+      grabViewDir[0], grabViewDir[1], grabViewDir[2],
+      1.0
     );
 
-    // Global jelly tilt wobble proportional to drag velocity
-    state.tiltVelX += (dy / normScale) * 14.0;
-    state.tiltVelZ -= (dx / normScale) * 14.0;
-    state.tiltVelY += ((dx * ndcY - dy * ndcX) / normScale) * 8.0;
+    // Firm solid-body tilt coupled smoothly to drag (restrained, no wild flailing)
+    state.tiltVelX += (dy / normScale) * 8.5;
+    state.tiltVelZ -= (dx / normScale) * 8.5;
+    state.tiltVelY += ((dx * ndcY - dy * ndcX) / normScale) * 4.5;
 
     // Accumulate kneading progress while rubbing near/over the logo
     const distFromCenter = Math.hypot(ndcX, ndcY);
@@ -292,6 +307,7 @@
 
     if (pointers.size === 0) {
       canvas.classList.remove('is-grabbing');
+      mesh.setGrabState(false, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0);
       if (activeDragMode === 'knead') {
         if (totalDragDist > 12) {
           audio.playBounce(Math.min(1, totalDragDist / 180));
@@ -309,7 +325,7 @@
             lastTapTime = 0;
           } else {
             lastTapTime = now;
-            mesh.applyPopImpulse(1.5);
+            mesh.applyPopImpulse(1.3);
             audio.playBounce(0.35);
           }
         }
@@ -439,15 +455,15 @@
     state.elevation = lerp(state.elevation, state.targetElevation, camK);
     state.distance = lerp(state.distance, state.targetDistance, camK);
 
-    // Elastic tilt spring-damper
-    const tiltStiff = 68.0;
-    const tiltDamp = Math.exp(-7.5 * dt);
+    // Crisp solid-silicone tilt spring-damper (1-2 clean Q-bounces, no watery wobble)
+    const tiltStiff = 148.0;
+    const tiltDamp = Math.exp(-12.5 * dt);
     state.tiltVelX = (state.tiltVelX - state.tiltX * tiltStiff * dt) * tiltDamp;
     state.tiltVelY = (state.tiltVelY - state.tiltY * tiltStiff * dt) * tiltDamp;
     state.tiltVelZ = (state.tiltVelZ - state.tiltZ * tiltStiff * dt) * tiltDamp;
-    state.tiltX = clamp(state.tiltX + state.tiltVelX * dt, -0.55, 0.55);
-    state.tiltY = clamp(state.tiltY + state.tiltVelY * dt, -0.55, 0.55);
-    state.tiltZ = clamp(state.tiltZ + state.tiltVelZ * dt, -0.55, 0.55);
+    state.tiltX = clamp(state.tiltX + state.tiltVelX * dt, -0.34, 0.34);
+    state.tiltY = clamp(state.tiltY + state.tiltVelY * dt, -0.34, 0.34);
+    state.tiltZ = clamp(state.tiltZ + state.tiltVelZ * dt, -0.34, 0.34);
 
     // Decay shockwave pulse
     if (state.pulse > 0) {
