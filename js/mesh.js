@@ -1,13 +1,13 @@
 /**
- * Parametric 3D dual-shape generator & cohesive high-density silicone soft-body physics
+ * Parametric 3D dual-shape generator & dual-regime soft-body physics
  * Morphs seamlessly between:
- *   m = 0: Video 1 plump 4-point Gemini soft-silicone cushion
+ *   m = 0: Video 1 plump 4-point Gemini cushion
  *   m = 1: Video 2 sculpted 4-legged vaulted canopy (top-down = Gemini, 45° side = Antigravity "A")
  *
- * Physics model (Option A — High-Density Q-Bounce Silicone):
- *   - Direct finger-coupled elastic target deformation (large cohesive radius, unified fold/bend,
- *     volume-preserving compression bulge) — zero traveling liquid ripples.
- *   - High stiffness + strong Laplacian cohesion + near-critical Q-bounce damping (~1-2 crisp bounces).
+ * Supports 3 switchable tactile physics regimes:
+ *   - 'silicone' (V2): Cohesive high-density Q-bounce silicone (direct finger-coupled, 1-2 crisp bounces)
+ *   - 'jelly'    (V1): Fluid bouncy translucent jelly (velocity-coupled ripples, fold waves, lively wobble)
+ *   - 'clay'         : Dense sculpted satin clay (firm cohesive molding, fast settle)
  */
 (function (global) {
   'use strict';
@@ -70,13 +70,13 @@
     const vel = new Float32Array(vertCount * 3);
     const dispScratch = new Float32Array(vertCount * 3);
 
-    // Active cohesive silicone grab state (direct finger-coupled, zero soup-stirring momentum)
+    // V2 cohesive silicone/clay grab state
     const grab = {
       active: false,
-      gx: 0, gy: 0, gz: 0,       // Grab point in model space
-      px: 0, py: 0, pz: 0,       // Elastic pull vector in model space
-      vx: 0, vy: 1, vz: 0,       // Camera viewDir in model space
-      press: 0.0                 // Smooth press-in factor [0..1]
+      gx: 0, gy: 0, gz: 0,
+      px: 0, py: 0, pz: 0,
+      vx: 0, vy: 1, vz: 0,
+      press: 0.0
     };
 
     function setVertex(idx, phi, theta) {
@@ -86,7 +86,7 @@
       const ct = Math.cos(theta);
       const st = Math.sin(theta);
 
-      // ---- 1. Gemini Plump Silicone Cushion (m = 0) ----
+      // ---- 1. Gemini Plump Cushion (m = 0) ----
       const wGem = starWeight(theta, 0.056, 0.44);
       const rGemEdge = 1.0 - 0.52 * wGem;
       const gemBlend = Math.pow(r, 1.6);
@@ -214,12 +214,11 @@
       }
     }
 
-    // Set direct finger-coupled cohesive silicone grab target
+    // ---- V2 Silicone / Clay: Direct finger-coupled cohesive grab state ----
     function setGrabState(active, gx, gy, gz, px, py, pz, vx, vy, vz, pressAmount) {
       grab.active = !!active;
       if (active) {
         grab.gx = gx; grab.gy = gy; grab.gz = gz;
-        // Soft rubber saturation on pull vector so pulling feels taut & dense, never melting
         const pMag = Math.hypot(px, py, pz);
         const maxPull = 0.56;
         if (pMag > 1e-5) {
@@ -238,20 +237,77 @@
       }
     }
 
-    // Crisp cohesive silicone Q-bounce pop (no liquid waves)
-    function applyPopImpulse(amount) {
-      const s = amount * 0.85;
+    // ---- V1 Fluid Jelly: Lively localized stretch, dimple & ripple crease impulse ----
+    function applyFluidKneadImpulse(grabX, grabY, grabZ, dragX, dragY, dragZ, viewX, viewY, viewZ, strength, radius) {
+      const inv2Sig2 = 1.0 / (2.0 * radius * radius);
+      const dragMag = Math.hypot(dragX, dragY, dragZ);
+      const hasDrag = dragMag > 1e-5;
+      const ndx = hasDrag ? dragX / dragMag : 0;
+      const ndy = hasDrag ? dragY / dragMag : 0;
+      const ndz = hasDrag ? dragZ / dragMag : 0;
+
+      const ridgeX = viewY * ndz - viewZ * ndy;
+      const ridgeY = viewZ * ndx - viewX * ndz;
+      const ridgeZ = viewX * ndy - viewY * ndx;
+
       for (let i = 0; i < vertCount; i++) {
         const k = i * 3;
-        // Cohesive breathing squash-and-stretch impulse
-        vel[k] += restPos[k] * s * 0.55;
-        vel[k + 1] += (restPos[k + 1] * 0.65 + 0.14) * s;
-        vel[k + 2] += restPos[k + 2] * s * 0.55;
+        const rx = positions[k] - grabX;
+        const ry = positions[k + 1] - grabY;
+        const rz = positions[k + 2] - grabZ;
+        const d2 = rx * rx + ry * ry + rz * rz;
+        if (d2 > radius * radius * 9.0) continue;
+
+        const w = Math.exp(-d2 * inv2Sig2);
+        const wOuter = Math.exp(-d2 * inv2Sig2 * 0.35);
+
+        let fx = dragX * w * strength;
+        let fy = dragY * w * strength;
+        let fz = dragZ * w * strength;
+
+        const dimpleFactor = (w * 1.45 - wOuter * 0.55) * (0.28 + Math.min(dragMag * 1.8, 0.85)) * strength;
+        fx -= viewX * dimpleFactor;
+        fy -= viewY * dimpleFactor;
+        fz -= viewZ * dimpleFactor;
+
+        if (hasDrag) {
+          const along = rx * ndx + ry * ndy + rz * ndz;
+          const across = rx * ridgeX + ry * ridgeY + rz * ridgeZ;
+          const creaseWave = Math.sin(along * 4.5) * Math.exp(-across * across * inv2Sig2 * 0.8);
+          const foldStrength = Math.min(dragMag, 0.35) * 0.65 * wOuter * strength;
+          fx += (viewX * creaseWave + ndx * 0.25 * w) * foldStrength;
+          fy += (viewY * creaseWave + ndy * 0.25 * w) * foldStrength;
+          fz += (viewZ * creaseWave + ndz * 0.25 * w) * foldStrength;
+        }
+
+        vel[k] += fx;
+        vel[k + 1] += fy;
+        vel[k + 2] += fz;
       }
     }
 
-    // Evaluate unified cohesive silicone target displacement field (zero traveling ripples)
-    function updateTargetDisplacements() {
+    function applyPopImpulse(amount, isFluidJelly) {
+      if (isFluidJelly) {
+        for (let i = 0; i < vertCount; i++) {
+          const k = i * 3;
+          const r = meta[i * 4];
+          const wave = Math.sin(r * Math.PI * 1.5);
+          vel[k] += restPos[k] * amount * (0.4 + 0.6 * wave);
+          vel[k + 1] += (restPos[k + 1] * 0.8 + 0.32 * (1.0 - r)) * amount;
+          vel[k + 2] += restPos[k + 2] * amount * (0.4 + 0.6 * wave);
+        }
+      } else {
+        const s = amount * 0.85;
+        for (let i = 0; i < vertCount; i++) {
+          const k = i * 3;
+          vel[k] += restPos[k] * s * 0.55;
+          vel[k + 1] += (restPos[k + 1] * 0.65 + 0.14) * s;
+          vel[k + 2] += restPos[k + 2] * s * 0.55;
+        }
+      }
+    }
+
+    function updateCohesiveTargets() {
       if (!grab.active) {
         targetDisp.fill(0);
         return;
@@ -266,7 +322,6 @@
       const ndy = hasPull ? py / pMag : 0;
       const ndz = hasPull ? pz / pMag : 0;
 
-      // Large cohesive radius (~1.05) so the entire logo bends/squishes as one thick rubber block
       const inv2SigBroad = 1.0 / (2.0 * 1.08 * 1.08);
       const inv2SigPress = 1.0 / (2.0 * 0.68 * 0.68);
       const pressStrength = 0.14 * grab.press + Math.min(pMag * 0.30, 0.16);
@@ -280,23 +335,18 @@
         const wBroad = Math.exp(-d2 * inv2SigBroad);
         const wPress = Math.exp(-d2 * inv2SigPress);
 
-        // 1. Cohesive elastic stretch/shear (broad Gaussian + global follow floor 0.24)
         const follow = 0.24 + 0.76 * wBroad;
         let tx = px * follow;
         let ty = py * follow;
         let tz = pz * follow;
 
-        // 2. Cohesive cushion fold / bend (recreates Video 1's clean folded-pillow silhouette):
-        // Side you drag FROM folds gently toward the camera while center presses cleanly inward
         if (hasPull) {
           const along = rx * ndx + ry * ndy + rz * ndz;
-          // Quadratic cup/fold along drag axis: edges curl smoothly toward viewer, center tucks in
           const foldLift = (along * along - 0.30) * Math.min(pMag * 0.58, 0.28);
           tx += vx * foldLift;
           ty += vy * foldLift;
           tz += vz * foldLift;
 
-          // Subtle transverse pinch/squash perpendicular to pull (volume conservation!)
           const projX = rx - along * ndx;
           const projY = ry - along * ndy;
           const projZ = rz - along * ndz;
@@ -306,13 +356,11 @@
           tz += projZ * squash;
         }
 
-        // 3. Soft thumb-press compression + subtle incompressible radial bulge
         const dimple = wPress * pressStrength;
         tx -= vx * dimple;
         ty -= vy * dimple;
         tz -= vz * dimple;
 
-        // Incompressible outward bulge around thumb press
         const vDot = rx * vx + ry * vy + rz * vz;
         const radX = rx - vDot * vx;
         const radY = ry - vDot * vy;
@@ -328,15 +376,17 @@
       }
     }
 
-    function step(dt, morphFactor, timeSec, reducedMotion, isClayMode) {
+    function step(dt, morphFactor, timeSec, reducedMotion, materialMode) {
       const clampedDt = Math.min(dt, 0.033);
       const m = Math.max(0, Math.min(1, morphFactor));
       const ms = m * m * (3.0 - 2.0 * m);
       const invMs = 1.0 - ms;
 
-      // Subtle grounded calm breathing (less floaty)
-      const breath = reducedMotion ? 0.0 : Math.sin(timeSec * 1.8) * 0.008;
-      const antiFloat = reducedMotion ? 0.0 : Math.sin(timeSec * 1.4) * 0.012 * ms;
+      const isJelly = materialMode === 'jelly';
+      const isClay = materialMode === 'clay';
+
+      const breath = reducedMotion ? 0.0 : Math.sin(timeSec * (isJelly ? 2.0 : 1.8)) * (isJelly ? 0.014 : 0.008);
+      const antiFloat = reducedMotion ? 0.0 : Math.sin(timeSec * (isJelly ? 1.65 : 1.4)) * (isJelly ? 0.022 : 0.012) * ms;
 
       for (let i = 0; i < vertCount; i++) {
         const k = i * 3;
@@ -350,15 +400,36 @@
         restPos[k + 2] = bz * scale;
       }
 
-      updateTargetDisplacements();
+      if (isJelly) {
+        targetDisp.fill(0);
+      } else {
+        updateCohesiveTargets();
+      }
 
-      // High-density Q-bounce silicone constants:
-      //   When grabbing: ultra-responsive tracking (kTrack = 290, heavy damping -> taut rubber feel)
-      //   When released: snappy Q-bounce (kSpring = 215, zeta ~ 0.46 -> 1-2 crisp bounces, zero slosh)
-      const kSpring = grab.active ? 280.0 : (isClayMode ? 240.0 : 215.0);
-      const kCouple = isClayMode ? 140.0 : 175.0; // Strong cohesion prevents any independent liquid waves
-      const dampRate = grab.active ? 22.0 : (isClayMode ? 17.5 : 13.5);
-      const subSteps = 3;
+      let kSpring, kCouple, dampRate, subSteps, maxDisp;
+      if (isJelly) {
+        // V1 lively fluid jelly physics
+        kSpring = 90.0;
+        kCouple = 76.0;
+        dampRate = 6.0;
+        subSteps = 2;
+        maxDisp = 0.90;
+      } else if (isClay) {
+        // Dense sculpted clay physics
+        kSpring = grab.active ? 270.0 : 240.0;
+        kCouple = 140.0;
+        dampRate = grab.active ? 22.0 : 17.5;
+        subSteps = 3;
+        maxDisp = 0.56;
+      } else {
+        // V2 cohesive high-density Q-bounce silicone physics
+        kSpring = grab.active ? 280.0 : 215.0;
+        kCouple = 175.0;
+        dampRate = grab.active ? 22.0 : 13.5;
+        subSteps = 3;
+        maxDisp = 0.62;
+      }
+
       const h = clampedDt / subSteps;
       const stepDamp = Math.exp(-dampRate * h);
 
@@ -429,16 +500,15 @@
           }
         }
 
-        // Tighter elastic displacement envelope (dense solid elastomer, never melting/stretching wild)
-        const maxDisp = 0.62;
+        const softStart = isJelly ? 0.35 : 0.30;
         for (let i = 0; i < vertCount; i++) {
           const k = i * 3;
           let dx = disp[k] + vel[k] * h;
           let dy = disp[k + 1] + vel[k + 1] * h;
           let dz = disp[k + 2] + vel[k + 2] * h;
           const mag = Math.hypot(dx, dy, dz);
-          if (mag > 0.30) {
-            const softMag = 0.30 + (maxDisp - 0.30) * Math.tanh((mag - 0.30) / (maxDisp - 0.30));
+          if (mag > softStart) {
+            const softMag = softStart + (maxDisp - softStart) * Math.tanh((mag - softStart) / (maxDisp - softStart));
             const ratio = softMag / mag;
             dx *= ratio; dy *= ratio; dz *= ratio;
           }
@@ -459,7 +529,7 @@
       return Math.sqrt(totalEnergy / vertCount);
     }
 
-    step(0.016, 0.0, 0.0, false, false);
+    step(0.016, 0.0, 0.0, false, 'silicone');
 
     return {
       vertCount,
@@ -470,6 +540,7 @@
       indices,
       step,
       setGrabState,
+      applyFluidKneadImpulse,
       applyPopImpulse
     };
   }

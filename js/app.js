@@ -41,7 +41,10 @@
     mode: 'knead',
     manualCamera: false,
 
-    // Material: 0 = Video 1 Jelly, 1 = Video 2 Satin Clay
+    // Material mode: 'silicone' (V2) | 'jelly' (V1) | 'clay' (Video 2)
+    material: 'silicone',
+    jellyTarget: 0.0,
+    jelly: 0.0,
     clayTarget: 0.0,
     clay: 0.0,
 
@@ -146,7 +149,7 @@
     state.targetAzimuth = CAM_ANTIGRAVITY.azimuth;
     state.targetElevation = CAM_ANTIGRAVITY.elevation;
     state.targetDistance = CAM_ANTIGRAVITY.distance;
-    mesh.applyPopImpulse(3.2);
+    mesh.applyPopImpulse(3.2, state.material === 'jelly');
     audio.playTransformChime(true);
     setActivePresetRadio('antigravity');
     updateCaptionUI();
@@ -160,7 +163,7 @@
     state.targetAzimuth = CAM_GEMINI.azimuth;
     state.targetElevation = CAM_GEMINI.elevation;
     state.targetDistance = CAM_GEMINI.distance;
-    mesh.applyPopImpulse(2.4);
+    mesh.applyPopImpulse(2.4, state.material === 'jelly');
     audio.playTransformChime(false);
     setActivePresetRadio('gemini');
     updateCaptionUI();
@@ -199,14 +202,25 @@
       grabAnchor = [hit.point[0], hit.point[1], hit.point[2]];
       grabCurrent = [hit.point[0], hit.point[1], hit.point[2]];
       grabViewDir = [hit.viewDir[0], hit.viewDir[1], hit.viewDir[2]];
-      // Firm cohesive thumb press into the dense silicone cushion
-      mesh.setGrabState(
-        true,
-        grabAnchor[0], grabAnchor[1], grabAnchor[2],
-        0, 0, 0,
-        grabViewDir[0], grabViewDir[1], grabViewDir[2],
-        0.85
-      );
+
+      if (state.material === 'jelly') {
+        // V1 fluid jelly initial press impulse
+        mesh.applyFluidKneadImpulse(
+          hit.point[0], hit.point[1], hit.point[2],
+          0, 0, 0,
+          hit.viewDir[0], hit.viewDir[1], hit.viewDir[2],
+          2.2, 0.52
+        );
+      } else {
+        // V2 cohesive silicone / clay direct thumb press
+        mesh.setGrabState(
+          true,
+          grabAnchor[0], grabAnchor[1], grabAnchor[2],
+          0, 0, 0,
+          grabViewDir[0], grabViewDir[1], grabViewDir[2],
+          0.85
+        );
+      }
       audio.playSquish(0.26, state.kneadProgress);
     }
     updateCaptionUI();
@@ -239,38 +253,54 @@
       return;
     }
 
-    // Active cohesive silicone kneading ("揉搓"):
-    // Direct finger-coupled elastic pull + gentle sliding anchor so circular rubbing folds smoothly
+    // Active kneading ("揉搓") — switches physics cleanly between V1 Fluid Jelly & V2 Cohesive Silicone/Clay
     const rect = canvas.getBoundingClientRect();
     const normScale = Math.max(Math.min(rect.width, rect.height), 320);
     const [ndcX, ndcY] = clientToNDC(e.clientX, e.clientY);
     const hitNow = renderer.screenToModelPlane(ndcX, ndcY, state);
 
-    grabCurrent = [hitNow.point[0], hitNow.point[1], hitNow.point[2]];
-    grabViewDir = [hitNow.viewDir[0], hitNow.viewDir[1], hitNow.viewDir[2]];
+    if (state.material === 'jelly') {
+      const [prevNdcX, prevNdcY] = clientToNDC(e.clientX - dx, e.clientY - dy);
+      const hitPrev = renderer.screenToModelPlane(prevNdcX, prevNdcY, state);
+      const dragMX = hitNow.point[0] - hitPrev.point[0];
+      const dragMY = hitNow.point[1] - hitPrev.point[1];
+      const dragMZ = hitNow.point[2] - hitPrev.point[2];
 
-    // Anchor trails behind finger slightly so continuous rubbing keeps taut fold/stretch tension
-    const trail = clamp(stepDist / (normScale * 0.42), 0.0, 0.24);
-    grabAnchor[0] = lerp(grabAnchor[0], grabCurrent[0], trail);
-    grabAnchor[1] = lerp(grabAnchor[1], grabCurrent[1], trail);
-    grabAnchor[2] = lerp(grabAnchor[2], grabCurrent[2], trail);
+      mesh.applyFluidKneadImpulse(
+        hitNow.point[0], hitNow.point[1], hitNow.point[2],
+        dragMX * 22.0, dragMY * 22.0, dragMZ * 22.0,
+        hitNow.viewDir[0], hitNow.viewDir[1], hitNow.viewDir[2],
+        1.65, 0.56
+      );
 
-    const pullX = (grabCurrent[0] - grabAnchor[0]) * 1.15;
-    const pullY = (grabCurrent[1] - grabAnchor[1]) * 1.15;
-    const pullZ = (grabCurrent[2] - grabAnchor[2]) * 1.15;
+      state.tiltVelX += (dy / normScale) * 14.0;
+      state.tiltVelZ -= (dx / normScale) * 14.0;
+      state.tiltVelY += ((dx * ndcY - dy * ndcX) / normScale) * 8.0;
+    } else {
+      grabCurrent = [hitNow.point[0], hitNow.point[1], hitNow.point[2]];
+      grabViewDir = [hitNow.viewDir[0], hitNow.viewDir[1], hitNow.viewDir[2]];
 
-    mesh.setGrabState(
-      true,
-      grabCurrent[0], grabCurrent[1], grabCurrent[2],
-      pullX, pullY, pullZ,
-      grabViewDir[0], grabViewDir[1], grabViewDir[2],
-      1.0
-    );
+      const trail = clamp(stepDist / (normScale * 0.42), 0.0, 0.24);
+      grabAnchor[0] = lerp(grabAnchor[0], grabCurrent[0], trail);
+      grabAnchor[1] = lerp(grabAnchor[1], grabCurrent[1], trail);
+      grabAnchor[2] = lerp(grabAnchor[2], grabCurrent[2], trail);
 
-    // Firm solid-body tilt coupled smoothly to drag (restrained, no wild flailing)
-    state.tiltVelX += (dy / normScale) * 8.5;
-    state.tiltVelZ -= (dx / normScale) * 8.5;
-    state.tiltVelY += ((dx * ndcY - dy * ndcX) / normScale) * 4.5;
+      const pullX = (grabCurrent[0] - grabAnchor[0]) * 1.15;
+      const pullY = (grabCurrent[1] - grabAnchor[1]) * 1.15;
+      const pullZ = (grabCurrent[2] - grabAnchor[2]) * 1.15;
+
+      mesh.setGrabState(
+        true,
+        grabCurrent[0], grabCurrent[1], grabCurrent[2],
+        pullX, pullY, pullZ,
+        grabViewDir[0], grabViewDir[1], grabViewDir[2],
+        1.0
+      );
+
+      state.tiltVelX += (dy / normScale) * 8.5;
+      state.tiltVelZ -= (dx / normScale) * 8.5;
+      state.tiltVelY += ((dx * ndcY - dy * ndcX) / normScale) * 4.5;
+    }
 
     // Accumulate kneading progress while rubbing near/over the logo
     const distFromCenter = Math.hypot(ndcX, ndcY);
@@ -325,7 +355,7 @@
             lastTapTime = 0;
           } else {
             lastTapTime = now;
-            mesh.applyPopImpulse(1.3);
+            mesh.applyPopImpulse(1.35, state.material === 'jelly');
             audio.playBounce(0.35);
           }
         }
@@ -367,8 +397,12 @@
   matRadios.forEach((radio) => {
     radio.addEventListener('change', () => {
       if (!radio.checked) return;
+      state.material = radio.value;
+      state.jellyTarget = radio.value === 'jelly' ? 1.0 : 0.0;
       state.clayTarget = radio.value === 'clay' ? 1.0 : 0.0;
       document.body.classList.toggle('is-clay', radio.value === 'clay');
+      mesh.setGrabState(false, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0);
+      mesh.applyPopImpulse(1.1, state.material === 'jelly');
     });
   });
 
@@ -383,7 +417,7 @@
         state.targetAzimuth = CAM_GEMINI.azimuth;
         state.targetElevation = CAM_GEMINI.elevation;
         state.targetDistance = CAM_GEMINI.distance;
-        mesh.applyPopImpulse(1.8);
+        mesh.applyPopImpulse(1.8, state.material === 'jelly');
       } else if (radio.value === 'oblique') {
         // Video 2 3/4 canopy view (proving top-down = Gemini, side = Antigravity)
         state.isAntigravity = true;
@@ -392,7 +426,7 @@
         state.targetAzimuth = CAM_OBLIQUE.azimuth;
         state.targetElevation = CAM_OBLIQUE.elevation;
         state.targetDistance = CAM_OBLIQUE.distance;
-        mesh.applyPopImpulse(1.6);
+        mesh.applyPopImpulse(1.6, state.material === 'jelly');
       } else if (radio.value === 'antigravity') {
         state.isAntigravity = true;
         state.kneadProgress = 1.0;
@@ -400,7 +434,7 @@
         state.targetAzimuth = CAM_ANTIGRAVITY.azimuth;
         state.targetElevation = CAM_ANTIGRAVITY.elevation;
         state.targetDistance = CAM_ANTIGRAVITY.distance;
-        mesh.applyPopImpulse(2.6);
+        mesh.applyPopImpulse(2.6, state.material === 'jelly');
         audio.playTransformChime(true);
       }
       updateCaptionUI();
@@ -446,8 +480,10 @@
 
     // Smooth material & morph transitions
     const smoothK = reducedMotion ? 1.0 : 1.0 - Math.exp(-8.5 * dt);
+    const matK = 1.0 - Math.exp(-7.0 * dt);
     state.morph = lerp(state.morph, state.kneadProgress, smoothK);
-    state.clay = lerp(state.clay, state.clayTarget, 1.0 - Math.exp(-7.0 * dt));
+    state.jelly = lerp(state.jelly, state.jellyTarget, matK);
+    state.clay = lerp(state.clay, state.clayTarget, matK);
 
     // Smooth camera orbit interpolation
     const camK = reducedMotion ? 1.0 : 1.0 - Math.exp(-7.5 * dt);
@@ -455,23 +491,25 @@
     state.elevation = lerp(state.elevation, state.targetElevation, camK);
     state.distance = lerp(state.distance, state.targetDistance, camK);
 
-    // Crisp solid-silicone tilt spring-damper (1-2 clean Q-bounces, no watery wobble)
-    const tiltStiff = 148.0;
-    const tiltDamp = Math.exp(-12.5 * dt);
+    // Elastic tilt spring-damper matched to active material regime
+    const isJelly = state.material === 'jelly';
+    const tiltStiff = isJelly ? 68.0 : 148.0;
+    const tiltDamp = Math.exp(-(isJelly ? 7.5 : 12.5) * dt);
+    const tiltMax = isJelly ? 0.55 : 0.34;
     state.tiltVelX = (state.tiltVelX - state.tiltX * tiltStiff * dt) * tiltDamp;
     state.tiltVelY = (state.tiltVelY - state.tiltY * tiltStiff * dt) * tiltDamp;
     state.tiltVelZ = (state.tiltVelZ - state.tiltZ * tiltStiff * dt) * tiltDamp;
-    state.tiltX = clamp(state.tiltX + state.tiltVelX * dt, -0.34, 0.34);
-    state.tiltY = clamp(state.tiltY + state.tiltVelY * dt, -0.34, 0.34);
-    state.tiltZ = clamp(state.tiltZ + state.tiltVelZ * dt, -0.34, 0.34);
+    state.tiltX = clamp(state.tiltX + state.tiltVelX * dt, -tiltMax, tiltMax);
+    state.tiltY = clamp(state.tiltY + state.tiltVelY * dt, -tiltMax, tiltMax);
+    state.tiltZ = clamp(state.tiltZ + state.tiltVelZ * dt, -tiltMax, tiltMax);
 
     // Decay shockwave pulse
     if (state.pulse > 0) {
       state.pulse = Math.max(0, state.pulse - dt * 1.15);
     }
 
-    // Step soft-body vertex physics
-    const rawEnergy = mesh.step(dt, state.morph, state.time, reducedMotion, state.clay > 0.5);
+    // Step soft-body vertex physics with active material regime
+    const rawEnergy = mesh.step(dt, state.morph, state.time, reducedMotion, state.material);
     state.energy = lerp(state.energy, Math.min(1.0, rawEnergy * 3.5), 0.18);
 
     renderer.render(state);
